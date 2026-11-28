@@ -34,20 +34,46 @@ class Evaluate:
         if y_true.ndim != 2:
             raise ValueError("Targets and predictions must be 2D arrays.")
 
-        # need to check this validation and data shapes
-        # if self.control_mean.shape != (y_true.shape[1],):
-        # raise ValueError("Control mean must contain one value per target gene.")
+        n_genes = y_true.shape[1]
+        if self.control_mean.shape not in [(n_genes,), (1, n_genes)]:
+            raise ValueError(
+                f"Control mean shape {self.control_mean.shape} does not match "
+                f"{n_genes} target genes."
+            )
 
         return y_true, y_pred
 
-    def _rowwise_metric(self, y_true, y_pred, metric):
+    def _rowwise_values(self, y_true, y_pred, metric):
+        """Return per-perturbation metric values as a 1D float array."""
+        return np.array(
+            [metric(true_row, pred_row) for true_row, pred_row in zip(y_true, y_pred)],
+            dtype=float,
+        )
 
-        results = []
+    @staticmethod
+    def _aggregate(values):
+        valid = values[~np.isnan(values)]
+        return float(np.mean(valid)) if valid.size else float(np.nan)
 
-        for true_row, pred_row in zip(y_true, y_pred):
-            results.append(metric(true_row, pred_row))
-
-        return float(np.mean(results))
+    def _metric_values(self, metric_name, y_true, y_pred):
+        """Compute per-perturbation values for a supported built-in metric."""
+        ctrl = self.control_mean.ravel()
+        dispatch = {
+            "mse": lambda: self._rowwise_values(y_true, y_pred, mean_squared_error),
+            "rmse": lambda: self._rowwise_values(
+                y_true,
+                y_pred,
+                lambda true, pred: np.sqrt(mean_squared_error(true, pred)),
+            ),
+            "mae": lambda: self._rowwise_values(y_true, y_pred, mean_absolute_error),
+            "pearson": lambda: self._rowwise_values(y_true, y_pred, self._pearson_row),
+            "pearson_delta": lambda: self._rowwise_values(
+                y_true - ctrl, y_pred - ctrl, self._pearson_row
+            ),
+        }
+        if metric_name not in dispatch:
+            raise ValueError(f"Unknown metric: {metric_name}")
+        return dispatch[metric_name]()
 
     # -------------------------
     # Individual metrics
@@ -55,30 +81,23 @@ class Evaluate:
 
     def mse(self, y_true, y_pred):
         """Mean Squared Error."""
-        return self._rowwise_metric(y_true, y_pred, mean_squared_error)
+        return self._aggregate(self._metric_values("mse", y_true, y_pred))
 
     def rmse(self, y_true, y_pred):
         """Root Mean Squared Error, averaged per perturbation."""
-        return self._rowwise_metric(
-            y_true, y_pred, lambda true, pred: np.sqrt(mean_squared_error(true, pred))
-        )
+        return self._aggregate(self._metric_values("rmse", y_true, y_pred))
 
     def mae(self, y_true, y_pred):
         """Mean Absolute Error."""
-        return self._rowwise_metric(y_true, y_pred, mean_absolute_error)
+        return self._aggregate(self._metric_values("mae", y_true, y_pred))
 
     def pearson(self, y_true, y_pred):
         """Mean Pearson correlation across perturbations."""
-
-        return self._rowwise_metric(y_true, y_pred, self._pearson_row)
+        return self._aggregate(self._metric_values("pearson", y_true, y_pred))
 
     def pearson_delta(self, y_true, y_pred):
         """Pearson correlation of expression changes relative to controls."""
-
-        true_delta = y_true - self.control_mean
-        pred_delta = y_pred - self.control_mean
-
-        return self._rowwise_metric(true_delta, pred_delta, self._pearson_row)
+        return self._aggregate(self._metric_values("pearson_delta", y_true, y_pred))
 
     @staticmethod
     def _pearson_row(true, pred):
@@ -94,6 +113,14 @@ class Evaluate:
     # -------------------------
     # Evaluation pipeline
     # -------------------------
+
+    def evaluate_per_perturbation(self, y_true, y_pred):
+        """Return per-perturbation metric arrays {metric_name: np.ndarray}."""
+        y_true, y_pred = self._validate(y_true, y_pred)
+        return {
+            metric_name: self._metric_values(metric_name, y_true, y_pred)
+            for metric_name in self.metrics
+        }
 
     def evaluate(self, y_true, y_pred):
 
