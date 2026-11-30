@@ -19,3 +19,5 @@ __pycache__/
 /data/raw/
 /data/embeddings/
 /data/processed/
+# Experiment outputs
+results/
