@@ -10,6 +10,7 @@ Typical order:
     -> subset_genes -> set_condition -> mean_expressions
 """
 
+import anndata as ad
 import numpy as np
 import pandas as pd
 import scanpy as sc
