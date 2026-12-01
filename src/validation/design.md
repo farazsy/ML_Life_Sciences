@@ -24,6 +24,7 @@ The validation process is managed by the `Validator` class through its `run()` m
 1. **Initialization**
    - Receives an initialized Trainer component.
    - Receives the selected validation method and configuration parameters.
+   - Receives the validation and evaluation configuration from the Orchestration module.
 
 2. **Strategy Selection**
    - Selects the appropriate validation class.
@@ -45,6 +46,7 @@ The validation process is managed by the `Validator` class through its `run()` m
 6. **Evaluation**
    - Passes the observed and predicted expression profiles to the Evaluation module.
    - Collects training and testing metrics.
+   - Initializes the Evaluate component using the evaluation configuration provided by Orch.
 
 7. **Reporting**
    - Returns the evaluation report for holdout validation.
@@ -137,6 +139,29 @@ flowchart TD
 - Allows multiple experiments to use identical data partitions.
 - If no folds are provided, the CrossValidator generates its own folds.
 
+**Evaluation Configuration (`eval_config`)**
+
+- Optional dictionary containing configuration parameters for the Evaluate component.
+- Allows the selection of evaluation metrics.
+- Defaults to an empty dictionary, resulting in the default evaluation metrics being used.
+
+**JSON Configuration**
+
+The validation settings are specified through the optional `Validator` section of the experiment configuration file.
+
+```json
+"Validator": {
+    "method": "cross_validation",
+    "n_splits": 5,
+    "shuffle": true,
+    "random_state": 42
+}
+```
+
+If the Validator section is omitted, holdout validation is used by default.
+
+The Evaluate configuration is passed separately from Orch to the Validator and forwarded to the selected validation strategy.
+
 ### 6.4 Outputs
 
 The Validation module returns a structured dictionary containing the evaluation results.
@@ -181,7 +206,7 @@ The Validation module is implemented through three classes.
 
 **Validator (`validation.py`)**
 
-Responsible for coordinating the validation process and selecting the appropriate validation strategy.
+Receives and forwards the evaluation configuration to the selected validation strategy.
 
 Methods:
 
@@ -191,7 +216,7 @@ Methods:
 
 **HoldoutValidator (`holdout.py`)**
 
-Responsible for executing a single training and testing split.
+Responsible for executing a single training and testing split. Initializes Evaluate using the provided evaluation configuration.
 
 Methods:
 
@@ -202,7 +227,7 @@ The HoldoutValidator uses the existing `split_data()` method provided by the Tra
 
 **CrossValidator (`cross_validation.py`)**
 
-Responsible for executing K-fold cross-validation and aggregating evaluation results.
+Responsible for executing K-fold cross-validation and aggregating evaluation results. Initializes Evaluate using the provided evaluation configuration for each fold.
 
 Methods:
 

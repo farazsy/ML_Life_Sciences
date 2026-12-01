@@ -5,11 +5,12 @@ from src.training.trainer import Trainer
 from src.evaluation.evaluate import Evaluate
 
 class CrossValidator:
-    def __init__(self, trainer: Trainer, n_splits=5, shuffle=True, random_state=42):
+    def __init__(self, trainer: Trainer, n_splits=5, shuffle=True, random_state=42, eval_config=None):
         self.trainer = trainer
         self.n_splits = n_splits
         self.shuffle = shuffle
         self.random_state = random_state
+        self.eval_config = eval_config or {}
 
     def split_folds(self, X):
         kfold = KFold(n_splits=self.n_splits, shuffle=self.shuffle, 
@@ -30,7 +31,7 @@ class CrossValidator:
         y_pred_train = self.trainer.predict(X_train)
         y_pred_test = self.trainer.predict(X_test)
 
-        evaluator = Evaluate(ctrl)
+        evaluator = Evaluate(ctrl, **self.eval_config)
 
         return evaluator.report(y_train, y_pred_train, y_test, y_pred_test)
     

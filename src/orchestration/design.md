@@ -9,7 +9,7 @@ The Orchestration module is responsible for coordinating the different component
 
 It connects the Data Ingestion, Data Preparation, Training, Validation and Evaluation modules into a single execution process.
 
-The current implementation provides a central entry point that takes the input data paths, executes each pipeline stage sequentially, and produces an evaluation report.
+The current implementation provides a central entry point that receives an experiment configuration, either directly as a dictionary or loaded from a JSON file, executes each pipeline stage sequentially, and produces an evaluation report.
 
 The module is designed to keep the individual components independent while managing the flow of data between them.
 
@@ -18,9 +18,11 @@ The module is designed to keep the individual components independent while manag
 The pipeline execution is managed by the `Orch` class through its `run()` method.
 
 1. **Initialization**
-   - Receives the paths to the training and target datasets.
-   - Receives the model and validation configuration.
-   - Initializes the Data Ingestion, Data Preparation, Trainer and Validator components.
+   - Receives an experiment configuration dictionary.
+   - Supports loading configurations from JSON files through the `from_json()` method.
+   - Initializes the Data Ingestion, Data Preparation, Trainer, and Validator components.
+   - Passes the corresponding configuration parameters to each component.
+   - Passes the evaluation configuration to the Validator.
 
 2. **Data Ingestion**
    - Loads the training data and target data.
@@ -49,69 +51,38 @@ The pipeline execution is managed by the `Orch` class through its `run()` method
 
 ```mermaid
 flowchart TD
-    A["Orchestration"] --> B["Data Ingestion"]
+    Z["JSON Configuration"] --> A["Orchestration"]
+    A --> B["Data Ingestion"]
     B --> C["Raw Training and Target Data"]
     C --> D["Data Preparation"]
     D --> E["Combined Dataset"]
     E --> F["Extract X and y, ctrl and IDs"]
     F --> G["Validator"]
-    G --> H["Validation Strategy"]
-    H --> I["Holdout Validation"]
-    H --> J["Cross-Validation"]
-    I --> K["Evaluation Report"]
-    J --> K
+    G --> H["Holdout Validation"]
+    G --> I["Cross-Validation"]
+    H --> J["Evaluation Report"]
+    I --> J
 ```
 
 ### 5.3 Inputs
 
-The Orchestration module receives the following inputs:
+The Orchestration module receives an experiment configuration dictionary containing the settings for the individual pipeline components.
 
-**Training Data Path (`train_data_path`)**
+**Configuration (`config`)**
 
-- Path to the training dataset.
-- Contains either precomputed gene embeddings or gene descriptions, depending on the selected ingestion mode.
+- `DataIngestion`: Input dataset paths and ingestion mode.
+- `DataPreparation`: Data preparation modes and configuration parameters.
+- `Trainer`: Model name, model parameters, test size, and random state.
+- `Validator`: Validation method, number of folds, shuffle, and random state. Optional, defaults to holdout validation.
+- `Evaluate`: Evaluation metric configuration. Optional, defaults to the standard evaluation metrics.
 
-**Target Data Path (`target_data_path`)**
-
-- Path to the target AnnData dataset.
-- Contains the gene expression matrix and associated cell metadata.
-
-**Model (`model`)**
-
-- Name of the model to be used for training.
-- Defaults to `"ridge"`.
-
-**Model Parameters (`params`)**
-
-- Contains model-specific configuration parameters.
-- Defaults to `None`.
-- Passed to the Trainer during initialization.
-
-**Validation Method (`validation_method`)**
-
-- Defines the validation strategy.
-- Supports `"holdout"` and `"cross_validation"`.
-- Defaults to `"holdout"`.
-
-**Number of Splits (`n_splits`)**
-
-- Number of folds used during cross-validation.
-- Defaults to `5`.
-
-**Shuffle (`shuffle`)**
-
-- Determines whether the data is shuffled before generating cross-validation folds.
-- Defaults to `True`.
-
-**Random State (`random_state`)**
-
-- Controls reproducibility of internally generated data partitions.
-- Defaults to `42`.
+Configurations can be loaded from JSON files using the `Orch.from_json()` class method.
 
 **Shared Folds (`folds`)**
 
 - Optional argument passed to the `run()` method.
 - Allows multiple cross-validation experiments to use identical training and testing partitions.
+- Requires identical perturbation IDs in the same order across experiments.
 - Defaults to `None`.
 
 ### 5.4 Outputs
@@ -137,7 +108,18 @@ The Orchestration module stores the intermediate datasets, and final evaluation 
 
 ### 5.5 Current Implementation
 
-The current implementation connects the main pipeline components and executes them sequentially through a single `run()` method.
+The current implementation connects the main pipeline components and executes them sequentially through a single `run()` method. The components are initialized using an experiment configuration dictionary.
+
+**Configuration Loading**
+
+The Orch class accepts a configuration dictionary directly or loads a JSON configuration file through the `from_json()` class method.
+
+```python
+o = Orch.from_json("configs/ridge_adamson.json")
+report = o.run()
+```
+
+The configuration parameters are passed to the corresponding pipeline components during initialization.
 
 **Data Ingestion**
 
@@ -166,6 +148,10 @@ The control expression profile and perturbation identifiers are also extracted f
 
 **Validation**
 
+The validation strategy and its parameters are determined by the Validator configuration section.
+
+The Evaluate configuration is passed to the Validator, allowing the selected validation strategy to initialize the Evaluation component with the configured metrics.
+
 The processed matrices, control expression profile, and perturbation identifiers are passed to the Validator component.
 
 The Validator selects the appropriate validation strategy and manages data splitting, model training, prediction, and evaluation through the existing Trainer and Evaluation components.
@@ -182,7 +168,7 @@ The Orchestration module is expected to evolve into a more flexible pipeline exe
 
 **Configuration and Flexibility**
 
-- **Pipeline configuration:** Allow data preparation settings, training options, and evaluation metrics to be configured externally.
+- **Path resolution:** Support portable dataset paths that are independent of the current working directory.
 - **Training modes:** Support different training data modes, including loading precomputed embeddings and generating embeddings from gene descriptions.
 - **Model selection:** Support different model architectures and model families.
 
@@ -195,7 +181,8 @@ The Orchestration module is expected to evolve into a more flexible pipeline exe
 
 **Experiment Management**
 
-- **Multiple experiments:** Support running multiple models or configurations within the same pipeline.
+- **Multiple experiments:** Support running multiple JSON configurations within a single workflow using shared cross-validation folds.
+- **Experiment alignment:** Ensure consistent perturbation ordering, target features, and valid shared folds across experiments.
 - **Experiment tracking:** Track model configurations, metrics, and experiment results.
 - **Result persistence:** Save predictions, evaluation reports, and trained models.
 - **Model comparison:** Integrate model comparison into the execution workflow.
@@ -211,10 +198,17 @@ The Orchestration module is expected to evolve into a more flexible pipeline exe
 
 The Orchestration module manages data passed between the different pipeline components.
 
-**Input Paths (`train_data_path`, `target_data_path`)**
+**Configuration (`config`)**
+
+- Python type: `dict`.
+- Contains configuration dictionaries for the individual pipeline components.
+- Can be loaded from a JSON file using `from_json()`.
+
+**Configuration File Path (`path`)**
 
 - Python type: `str`.
-- Represent the locations of the input datasets.
+- Represents the location of the JSON configuration file.
+- Provided to the `from_json()` class method.
 
 **Raw Training Data (`X_raw`)**
 
@@ -240,18 +234,6 @@ The Orchestration module manages data passed between the different pipeline comp
 - Expected shape: `(n_perturbations, n_genes)`.
 - Each row represents the mean gene expression profile of one perturbation.
 
-**Control Expression Profile (`ctrl`)**
-
-- Python type: `numpy.ndarray`.
-- Expected shape: `(1, n_genes)`.
-- Contains the mean expression profile of the control cells.
-
-**Perturbation Identifiers (`ids`)**
-
-- Python type: `numpy.ndarray`.
-- Expected shape: `(n_perturbations,)`.
-- Contains the identifiers corresponding to the rows of the processed matrices.
-
 **Shared Folds (`folds`)**
 
 - Optional iterable of training and testing index pairs.
@@ -273,9 +255,11 @@ The following points should be considered when extending the current implementat
 - Pipeline execution and intermediate results are not currently managed through a logging system.
 - The evaluation report is printed, returned and stored in memory, but is not automatically saved to disk.
 - The current implementation provides an initial end-to-end workflow, but does not yet support multiple experiments or model comparisons within one execution.
-- Model-specific parameters are passed to the Trainer through the `params` argument.
-- The random state is configurable for internally generated data partitions.
+- Model-specific parameters are passed to the Trainer through the `model_params` field in the Trainer configuration.
 - Shared folds require identical perturbation ordering across experiments.
-- Data preparation occurs before validation, which may introduce potential data leakage through dataset-dependent preprocessing.
+- Data preparation occurs before validation, which may introduce data leakage through dataset-dependent preprocessing.
 - Training and testing datasets and predictions are managed internally by the Validation module.
 - After cross-validation, the Trainer retains the model trained during the final fold.
+- Relative dataset paths in the JSON configuration are currently resolved relative to the working directory. The example configurations assume execution from the repository root.
+- The Validator section is optional. If omitted, holdout validation is used.
+- The Trainer random state controls holdout splitting, while the Validator random state controls cross-validation fold generation.

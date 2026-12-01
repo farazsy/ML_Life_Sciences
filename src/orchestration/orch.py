@@ -2,6 +2,7 @@
 TBD
 """
 
+import json
 import numpy as np
 
 from src.data_ingestion.data_ingestion import DataIngestion
@@ -11,10 +12,8 @@ from src.training.trainer import Trainer
 
 
 class Orch:
-    def __init__(self, train_data_path, target_data_path, model="ridge", params=None,
-                 validation_method="holdout", n_splits=5, shuffle=True, random_state=42):
-        self.train_data_path = train_data_path
-        self.target_data_path = target_data_path
+    def __init__(self, config):
+        self.config = config
 
         self.X_raw = None
         self.y_raw = None
@@ -22,22 +21,25 @@ class Orch:
         self.y_processed = None
 
         self.ingestion = DataIngestion()
-        self.preparation = DataPreparation()
-        self.trainer = Trainer(model, model_params=params, random_state=random_state)
+        self.preparation = DataPreparation(**config["DataPreparation"])
+        self.trainer = Trainer(**config["Trainer"])
         self.validator = Validator(
             trainer=self.trainer,
-            method=validation_method,
-            n_splits=n_splits,
-            shuffle=shuffle,
-            random_state=random_state
+            eval_config=config.get("Evaluate", {}),
+            **config.get("Validator", {})
         )
 
         self.report = None
 
+    @classmethod
+    def from_json(cls, path):
+        with open(path) as f:
+            config = json.load(f)
+
+        return cls(config)
+
     def run(self, folds=None):
-        self.ingestion.load(
-            train_path=self.train_data_path, target_path=self.target_data_path
-        )
+        self.ingestion.load(**self.config["DataIngestion"])
 
         self.X_raw = self.ingestion.train_data
         self.y_raw = self.ingestion.target_data
