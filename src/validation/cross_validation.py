@@ -1,11 +1,18 @@
 import numpy as np
 from sklearn.model_selection import KFold
 
-from src.training.trainer import Trainer
 from src.evaluation.evaluate import Evaluate
 
+
 class CrossValidator:
-    def __init__(self, trainer: Trainer, n_splits=5, shuffle=True, random_state=42, eval_config=None):
+    def __init__(
+        self,
+        trainer,
+        n_splits=5,
+        shuffle=True,
+        random_state=42,
+        eval_config=None,
+    ):
         self.trainer = trainer
         self.n_splits = n_splits
         self.shuffle = shuffle
@@ -13,11 +20,14 @@ class CrossValidator:
         self.eval_config = eval_config or {}
 
     def split_folds(self, X):
-        kfold = KFold(n_splits=self.n_splits, shuffle=self.shuffle, 
-                      random_state=self.random_state if self.shuffle else None)
-        
+        kfold = KFold(
+            n_splits=self.n_splits,
+            shuffle=self.shuffle,
+            random_state=self.random_state if self.shuffle else None,
+        )
+
         return kfold.split(X)
-    
+
     def run_fold(self, X, y, ctrl, train_idx, test_idx):
         X_train = X[train_idx]
         X_test = X[test_idx]
@@ -34,7 +44,7 @@ class CrossValidator:
         evaluator = Evaluate(ctrl, **self.eval_config)
 
         return evaluator.report(y_train, y_pred_train, y_test, y_pred_test)
-    
+
     def aggregate_results(self, fold_reports):
         summary = {}
 
@@ -49,11 +59,11 @@ class CrossValidator:
                 summary[split][metric] = {
                     "mean": float(np.mean(valid_values)),
                     "std": float(np.std(valid_values, ddof=1)),
-                    "n_valid": len(valid_values)
+                    "n_valid": len(valid_values),
                 }
 
         return summary
-    
+
     def run(self, X, y, ctrl, ids, folds=None):
         fold_reports = []
         fold_details = []
@@ -69,20 +79,23 @@ class CrossValidator:
 
             fold_reports.append(report)
 
-            fold_details.append({
-                "fold": fold,
-                "train_ids": ids[train_idx].tolist(),
-                "test_ids": ids[test_idx].tolist(),
-                "report": report
-            })
+            fold_details.append(
+                {
+                    "fold": fold,
+                    "train_ids": ids[train_idx].tolist(),
+                    "test_ids": ids[test_idx].tolist(),
+                    "report": report,
+                }
+            )
 
         return {
             "mode": "cross_validation",
             "n_splits": len(fold_details),
             "fold_source": "provided" if provided_folds else "generated",
             "shuffle": None if provided_folds else self.shuffle,
-            "random_state": (None if provided_folds or not self.shuffle
-                             else self.random_state),
+            "random_state": (
+                None if provided_folds or not self.shuffle else self.random_state
+            ),
             "folds": fold_details,
-            "summary": self.aggregate_results(fold_reports)
+            "summary": self.aggregate_results(fold_reports),
         }

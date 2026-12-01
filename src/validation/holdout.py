@@ -1,5 +1,6 @@
-from src.training.trainer import Trainer
 from src.evaluation.evaluate import Evaluate
+from src.training.trainer import Trainer
+
 
 class HoldoutValidator:
     def __init__(self, trainer: Trainer, eval_config=None):
