@@ -18,6 +18,9 @@ from src.evaluation.visualize import (
 )
 
 
+# Tests: metrics
+# ==============
+
 class TestEvaluatePerPerturbation(unittest.TestCase):
     def setUp(self):
         self.ctrl = np.array([1.0, 2.0, 3.0, 4.0])
@@ -74,6 +77,9 @@ class TestEvaluatePerPerturbation(unittest.TestCase):
         agg = ev.evaluate(self.y_true, y_pred_const)
         self.assertAlmostEqual(agg["pearson"], float(np.nanmean(per_pert["pearson"])))
 
+
+# Tests: boxplots
+# ===============
 
 class TestVisualizeBoxplots(unittest.TestCase):
     def setUp(self):
@@ -155,6 +161,122 @@ class TestVisualizeBoxplots(unittest.TestCase):
             self.assertEqual(len(axes_b), 2)
             self.assertTrue(out_a.exists())
             self.assertTrue(out_b.exists())
+
+
+# Tests: results table and baselines
+# ==================================
+
+class TestTidyResultsAndBaselines(unittest.TestCase):
+    """Results table, per-fold summary, baselines and NaN-safe plotting."""
+
+    def setUp(self):
+        rng = np.random.default_rng(3)
+        self.ctrl = rng.normal(size=20)
+        self.y = self.ctrl + rng.normal(scale=0.5, size=(15, 20))
+        self.names = [f"GENE{i}" for i in range(15)]
+        self.folds = np.repeat([0, 1, 2], 5)
+        self.ev = Evaluate(self.ctrl, metrics=["mse", "pearson_delta"])
+
+    def tearDown(self):
+        plt.close("all")
+
+    def _table(self, models):
+        parts = []
+        for name, model in models.items():
+            for k in range(3):
+                test = self.folds == k
+                model.fit(self.y[~test], self.y[~test])
+                pred = model.predict(self.y[test])
+                parts.append(
+                    self.ev.evaluate_table(
+                        self.y[test],
+                        pred,
+                        perturbations=np.array(self.names)[test],
+                        model=name,
+                        fold=k,
+                    )
+                )
+        return pd.concat(parts, ignore_index=True)
+
+    def test_evaluate_table_columns_and_values(self):
+        table = self.ev.evaluate_table(
+            self.y, self.y + 0.1, perturbations=self.names, model="m", fold=0
+        )
+        self.assertEqual(
+            list(table.columns),
+            ["model", "fold", "perturbation", "mse", "pearson_delta"],
+        )
+        self.assertEqual(len(table), 15)
+        np.testing.assert_allclose(table["mse"], 0.01)
+        np.testing.assert_allclose(table["pearson_delta"], 1.0)
+
+    def test_evaluate_table_rejects_wrong_name_count(self):
+        with self.assertRaises(ValueError):
+            self.ev.evaluate_table(self.y, self.y, perturbations=["a", "b"])
+
+    def test_summarize_per_fold_matches_evaluate(self):
+        from src.evaluation.baselines import MeanBaseline
+        from src.evaluation.evaluate import summarize_per_fold
+
+        table = self._table({"mean": MeanBaseline()})
+        summary = summarize_per_fold(table)
+        self.assertEqual(len(summary), 3)
+        self.assertTrue((summary["n_perturbations"] == 5).all())
+        fold0 = table[table["fold"] == 0]
+        expected = self.ev.evaluate(
+            self.y[self.folds == 0],
+            np.tile(self.y[self.folds != 0].mean(axis=0), (5, 1)),
+        )
+        self.assertAlmostEqual(summary.loc[0, "mse"], expected["mse"])
+        self.assertAlmostEqual(summary.loc[0, "mse"], fold0["mse"].mean())
+
+    def test_no_change_baseline_predicts_control(self):
+        from src.evaluation.baselines import NoChangeBaseline
+
+        pred = NoChangeBaseline(self.ctrl).fit(None, self.y).predict(self.y[:4])
+        self.assertEqual(pred.shape, (4, 20))
+        np.testing.assert_allclose(pred, np.tile(self.ctrl, (4, 1)))
+
+    def test_no_change_pearson_delta_is_undefined(self):
+        from src.evaluation.baselines import NoChangeBaseline
+
+        table = self._table({"no_change": NoChangeBaseline(self.ctrl)})
+        self.assertTrue(table["pearson_delta"].isna().all())
+        self.assertTrue(np.isfinite(table["mse"]).all())
+
+    def test_plots_handle_undefined_metric_without_crashing(self):
+        from src.evaluation.baselines import MeanBaseline, NoChangeBaseline
+
+        table = self._table(
+            {"mean": MeanBaseline(), "no_change": NoChangeBaseline(self.ctrl)}
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for plot, name in [
+                (plot_per_perturbation_boxplots, "pert.png"),
+                (plot_per_fold_boxplots, "fold.png"),
+            ]:
+                out = Path(tmpdir) / name
+                with self.assertWarns(UserWarning):
+                    _, axes = plot(table, save_path=out)
+                self.assertTrue(out.exists())
+                texts = [t.get_text() for t in axes[1].texts]
+                self.assertIn("undefined", texts)
+
+    def test_per_fold_plot_from_tidy_table_has_one_point_per_fold(self):
+        from src.evaluation.baselines import MeanBaseline
+
+        table = self._table({"mean": MeanBaseline()})
+        _, axes = plot_per_fold_boxplots(table)
+        offsets = axes[0].collections[0].get_offsets()
+        self.assertEqual(len(offsets), 3)
+
+    def test_evaluate_ridge_wrapper_keeps_keys(self):
+        from src.evaluation.evaluate_ridge import evaluate_ridge
+
+        out = evaluate_ridge(self.y, self.y + 0.1, self.ctrl)
+        self.assertEqual(set(out), {"rmse", "mae", "pers", "pers_delta"})
+        self.assertAlmostEqual(out["rmse"], 0.1)
+        self.assertAlmostEqual(out["pers_delta"], 1.0)
 
 
 if __name__ == "__main__":

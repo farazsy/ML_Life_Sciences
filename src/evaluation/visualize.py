@@ -1,10 +1,16 @@
 """Visualization utilities for GenePert model evaluation."""
 
+import warnings
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
+from src.evaluation.evaluate import summarize_per_fold
+
+# Plot settings
+# =============
 
 DEFAULT_METRICS = ("mse", "pearson_delta")
 
@@ -16,6 +22,9 @@ METRIC_LABELS = {
     "pearson_delta": "Pearson Delta",
 }
 
+
+# Reshape results (per perturbation)
+# ==================================
 
 def _normalize_per_perturbation_results(results, metrics):
     """Normalize per-perturbation results into {metric: {model: np.ndarray}}."""
@@ -41,6 +50,9 @@ def _normalize_per_perturbation_results(results, metrics):
     return normalized
 
 
+# Reshape results (per fold)
+# ==========================
+
 def _normalize_per_fold_results(results, metrics):
     """
     Normalize per-fold results into {metric: {model: np.ndarray}}.
@@ -49,8 +61,13 @@ def _normalize_per_fold_results(results, metrics):
     - {model_name: [{"mse": ..., "pearson_delta": ...}, ...]} (list of fold dicts)
     - {model_name: {"mse": [...], "pearson_delta": [...]}} (dict of metric lists)
     - pandas.DataFrame with a 'model' column and one column per metric
+      (one row per fold), or the per-perturbation table from
+      ``Evaluate.evaluate_table`` (has 'fold' and 'perturbation' columns),
+      which is first averaged per fold with ``summarize_per_fold``.
     """
     if isinstance(results, pd.DataFrame):
+        if "perturbation" in results.columns:
+            results = summarize_per_fold(results, metrics=list(metrics))
         return _dataframe_to_metric_map(results, metrics)
 
     if not isinstance(results, dict) or not results:
@@ -89,6 +106,9 @@ def _normalize_per_fold_results(results, metrics):
     return normalized
 
 
+# Reshape results (table)
+# =======================
+
 def _dataframe_to_metric_map(df, metrics, model_col="model"):
     """Convert a tidy DataFrame with model and metric columns into a metric map."""
     if model_col not in df.columns:
@@ -106,6 +126,9 @@ def _dataframe_to_metric_map(df, metrics, model_col="model"):
     return normalized
 
 
+# Boxplot drawing
+# ===============
+
 def _plot_metric_boxplots(
     metric_map,
     metrics,
@@ -122,6 +145,7 @@ def _plot_metric_boxplots(
     if figsize is None:
         figsize = (6 * n_metrics, 5)
 
+    # Create one panel per metric
     fig, axes = plt.subplots(1, n_metrics, figsize=figsize, squeeze=False)
     axes_list = list(axes[0])
     rng = np.random.default_rng(seed)
@@ -129,14 +153,23 @@ def _plot_metric_boxplots(
     for ax, metric in zip(axes_list, metrics):
         model_scores = metric_map[metric]
         model_names = list(model_scores.keys())
+        # Drop NaN values (e.g. undefined pearson_delta)
         cleaned_arrays = []
         for name in model_names:
             arr = model_scores[name]
             cleaned_arrays.append(arr[np.isfinite(arr)])
 
-        if not any(arr.size > 0 for arr in cleaned_arrays):
-            raise ValueError(f"No finite values available to plot for '{metric}'.")
+        # Warn (don't crash) if a model has no valid values
+        undefined = [n for n, a in zip(model_names, cleaned_arrays) if a.size == 0]
+        if undefined:
+            warnings.warn(
+                f"'{metric}' is undefined (no finite values) for model(s) "
+                f"{undefined}; they are shown as 'undefined' in the plot. "
+                "This is expected for pearson_delta of a no-change baseline.",
+                stacklevel=3,
+            )
 
+        # Draw the boxplots (one box per model)
         box = ax.boxplot(
             cleaned_arrays,
             tick_labels=model_names,
@@ -144,6 +177,7 @@ def _plot_metric_boxplots(
             showfliers=not show_points,
         )
 
+        # Box colours and black median line
         colors = plt.cm.Set2(np.linspace(0, 1, max(len(model_names), 3)))
         for patch, color in zip(box["boxes"], colors):
             patch.set_facecolor(color)
@@ -153,6 +187,7 @@ def _plot_metric_boxplots(
             median.set_color("black")
             median.set_linewidth(1.5)
 
+        # Black dots: each dot = one perturbation or one fold
         if show_points:
             for idx, arr in enumerate(cleaned_arrays, start=1):
                 if arr.size == 0:
@@ -160,6 +195,22 @@ def _plot_metric_boxplots(
                 jitter = rng.normal(loc=idx, scale=0.05, size=arr.size)
                 ax.scatter(jitter, arr, color="black", alpha=0.5, s=18, zorder=3)
 
+        # Write 'undefined' where a model has no valid values
+        for idx, arr in enumerate(cleaned_arrays, start=1):
+            if arr.size == 0:
+                ax.text(
+                    idx,
+                    0.5,
+                    "undefined",
+                    transform=ax.get_xaxis_transform(),
+                    ha="center",
+                    va="center",
+                    rotation=90,
+                    color="grey",
+                    fontsize=10,
+                )
+
+        # Titles, axis labels and grid
         metric_label = METRIC_LABELS.get(metric, metric)
         ylabel = f"{metric_label} ({y_suffix})" if y_suffix else metric_label
         ax.set_title(metric_label, fontsize=12, fontweight="bold")
@@ -170,6 +221,7 @@ def _plot_metric_boxplots(
     fig.suptitle(title, fontsize=14, fontweight="bold")
     fig.tight_layout(rect=[0, 0, 1, 0.94])
 
+    # Save the figure as PNG
     if save_path is not None:
         out_path = Path(save_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -180,6 +232,9 @@ def _plot_metric_boxplots(
 
     return fig, axes_list
 
+
+# Boxplots per perturbation
+# =========================
 
 def plot_per_perturbation_boxplots(
     results,
@@ -236,6 +291,9 @@ def plot_per_perturbation_boxplots(
         seed=seed,
     )
 
+
+# Boxplots per fold
+# =================
 
 def plot_per_fold_boxplots(
     results,

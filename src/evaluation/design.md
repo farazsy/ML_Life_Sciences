@@ -1,7 +1,7 @@
 
 ## 4. Evaluation
 
-**Status:** Partially Implemented
+**Status:** Implemented (course milestones: MSE, Pearson delta, boxplots per perturbation and per fold)
 
 ### 4.1 Description
 
@@ -279,3 +279,15 @@ The following points should be considered when extending the current implementat
 - Control-relative evaluation currently uses Pearson correlation only.
 - No overall grading mechanism or visualization functionality is currently implemented.
 - The current implementation does not preserve individual perturbation-level evaluation results.
+
+### 4.9 Results Table, Baselines and Plots (implemented)
+
+**Results table.** `Evaluate.evaluate_table(y_true, y_pred, perturbations, model, fold)` returns one row per perturbation with columns `model, fold, perturbation, mse, pearson_delta`. Concatenate the tables of all folds and models with `pd.concat`. `summarize_per_fold(table)` averages them to one row per (model, fold).
+
+**Baselines** (`baselines.py`): `NoChangeBaseline(control_mean)` predicts the control profile (negative control). `MeanBaseline()` predicts the mean training response.
+
+**Undefined Pearson delta.** For `no_change` the predicted change is all zeros, so Pearson delta is undefined. It is stored as NaN, excluded from averages, and labelled "undefined" in the plots instead of raising an error.
+
+**Plots** (`visualize.py`): `plot_per_perturbation_boxplots(table)` and `plot_per_fold_boxplots(table)` both take the results table directly.
+
+**End-to-end run:** `python run_evaluation.py` (Adamson, 5-fold CV over perturbations, 5000 control-cell HVGs) writes CSVs and both boxplots to `results/evaluation/adamson/`.
