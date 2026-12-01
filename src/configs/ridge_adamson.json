@@ -1,0 +1,34 @@
+{
+  "DataIngestion": {
+    "train_path": "data/GenePT_gene_embedding_ada_text.pickle",
+    "target_path": "data/AdamsonWeissman2016_GSM2406681_10X010.h5ad",
+    "train_mode": "embd"
+  },
+  "DataPreparation": {
+  "train_mode": "load",
+  "target_config": {}
+  },
+  "Trainer": {
+    "model_name": "ridge",
+    "model_params": {
+      "alpha": 1.0
+    },
+    "test_size": 0.2,
+    "random_state": 42
+  },
+  "Validator": {
+    "method": "cross_validation",
+    "n_splits": 5,
+    "shuffle": true,
+    "random_state": 42
+  },
+  "Evaluate": {
+    "metrics": [
+      "mse",
+      "rmse",
+      "mae",
+      "pearson",
+      "pearson_delta"
+    ]
+  }
+}
