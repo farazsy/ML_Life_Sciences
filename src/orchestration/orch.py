@@ -122,6 +122,13 @@ class Orch:
 
         return self.report
 
+    def run_multi_model_comparison(self):
+        """
+        Input: Array of configs
+        Output: dict Predictions, dict evalutation reports
+        """
+        pass
+
     def run(self, mode="train", folds=None):
         """Execute the selected experiment workflow."""
 
