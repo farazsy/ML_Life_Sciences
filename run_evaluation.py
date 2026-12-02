@@ -1,27 +1,3 @@
-"""
-End-to-end evaluation run on the Adamson dataset.
-
-5-fold cross-validation over perturbations; for every fold and model it
-computes MSE and Pearson delta per perturbation and saves:
-
-    results/evaluation/<dataset>/per_perturbation.csv   one row per (model, fold, perturbation)
-    results/evaluation/<dataset>/per_fold.csv           one row per (model, fold)
-    results/evaluation/<dataset>/summary.csv            one row per model
-    results/evaluation/<dataset>/boxplot_per_perturbation.png
-    results/evaluation/<dataset>/boxplot_per_fold.png
-
-Usage:
-    python run_evaluation.py
-    python run_evaluation.py --n-hvg 0          # use all genes instead of 5000 HVGs
-
-Preprocessing uses the team's BuildTarget steps (label cleanup, MAD + QC
-filtering, normalize, log1p). Mean profiles are computed with the sparse
-``group_means`` helper because BuildTarget.mean_expressions densifies the
-whole matrix (~65k cells x 33k genes), which does not fit in memory.
-Model hyperparameters are fixed here (no tuning); tuning on a validation
-split belongs to the training/validation stage.
-"""
-
 import argparse
 import pickle
 import warnings
