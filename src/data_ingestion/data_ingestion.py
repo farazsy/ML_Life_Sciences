@@ -15,11 +15,15 @@ class DataIngestion:
         self.target_data = None
         self.train_data_type = None
 
-    def load(self, target_path, train_path, train_mode="embd"):
+    def load(self, train_path, target_path, train_data_type="embd"):
+        """
+        train_data_type = ["embd", "txt"]
+        """
+        self.train_data_type = train_data_type
 
-        self.train_data_type = train_mode
-
-        self.train_data = self.train_loader.load_data(train_path, mode=train_mode).data
+        self.train_data = self.train_loader.load_data(
+            train_path, data_type=train_data_type
+        ).data
 
         self.target_data = self.target_loader.load_data(target_path).data
 
