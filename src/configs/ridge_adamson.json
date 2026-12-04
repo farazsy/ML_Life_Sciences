@@ -2,7 +2,7 @@
   "DataIngestion": {
     "train_path": "data/GenePT_gene_embedding_ada_text.pickle",
     "target_path": "data/AdamsonWeissman2016_GSM2406681_10X010.h5ad",
-    "train_mode": "embd"
+    "train_data_type": "embd"
   },
   "DataPreparation": {
   "train_mode": "load",
