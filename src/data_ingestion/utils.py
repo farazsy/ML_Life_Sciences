@@ -34,6 +34,8 @@ def read_embeddings(path):
     with open(path, "rb") as file:
         embeddings = pickle.load(file)
 
+    embeddings = pd.DataFrame(embeddings)
+
     return embeddings
 
 
