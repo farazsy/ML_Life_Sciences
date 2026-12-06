@@ -43,7 +43,16 @@ class CrossValidator:
 
         evaluator = Evaluate(ctrl, **self.eval_config)
 
-        return evaluator.report(y_train, y_pred_train, y_test, y_pred_test)
+        metrics = evaluator.report(y_train, y_pred_train, y_test, y_pred_test)
+
+        return {
+            "predictions": {
+                "train": y_pred_train,
+                "test": y_pred_test,
+            },
+            "metrics": metrics,
+            "metadata": {},
+        }
 
     def aggregate_results(self, fold_reports):
         summary = {}
@@ -56,10 +65,12 @@ class CrossValidator:
 
                 valid_values = values[np.isfinite(values)]
 
+                n_valid = len(valid_values)
+
                 summary[split][metric] = {
-                    "mean": float(np.mean(valid_values)),
-                    "std": float(np.std(valid_values, ddof=1)),
-                    "n_valid": len(valid_values),
+                    "mean": float(np.mean(valid_values)) if n_valid > 0 else None,
+                    "std": float(np.std(valid_values, ddof=1)) if n_valid > 1 else None,
+                    "n_valid": n_valid,
                 }
 
         return summary
@@ -75,27 +86,39 @@ class CrossValidator:
             folds = self.split_folds(X)
 
         for fold, (train_idx, test_idx) in enumerate(folds, start=1):
-            report = self.run_fold(X, y, ctrl, train_idx, test_idx)
+            fold_results = self.run_fold(X, y, ctrl, train_idx, test_idx)
 
-            fold_reports.append(report)
+            fold_reports.append(fold_results["metrics"])
 
             fold_details.append(
                 {
                     "fold": fold,
+                    "train_indices": train_idx,
+                    "test_indices": test_idx,
                     "train_ids": ids[train_idx].tolist(),
                     "test_ids": ids[test_idx].tolist(),
-                    "report": report,
+                    "predictions": fold_results["predictions"],
+                    "metrics": fold_results["metrics"],
+                    "metadata": fold_results["metadata"],
                 }
             )
 
-        return {
-            "mode": "cross_validation",
+        validation = {
+            "method": "cross_validation",
             "n_splits": len(fold_details),
             "fold_source": "provided" if provided_folds else "generated",
             "shuffle": None if provided_folds else self.shuffle,
             "random_state": (
                 None if provided_folds or not self.shuffle else self.random_state
             ),
+            "test_size": None,
+            "tuning_enabled": False,
+        }
+
+        summary = self.aggregate_results(fold_reports)
+
+        return {
+            "validation": validation,
             "folds": fold_details,
-            "summary": self.aggregate_results(fold_reports),
+            "summary": summary,
         }
