@@ -36,14 +36,11 @@ class Validator:
         else:
             raise ValueError(f"Unknown validation method: {self.method}")
 
-    def run(self, X, y, ctrl, ids=None, folds=None):
+    def run(self, X, y, ctrl, ids, folds=None):
         strategy = self.select_strategy()
 
         if self.method == "holdout":
-            return strategy.run(X, y, ctrl)
+            return strategy.run(X, y, ctrl, ids)
 
         elif self.method == "cross_validation":
-            if ids is None:
-                raise ValueError("Cross-validation requires perturbation IDs.")
-
             return strategy.run(X, y, ctrl, ids, folds=folds)

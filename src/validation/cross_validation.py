@@ -1,5 +1,6 @@
 import numpy as np
 from sklearn.model_selection import KFold
+from src.validation.utils import aggregate_results
 
 from src.evaluation.evaluate import Evaluate
 
@@ -54,27 +55,6 @@ class CrossValidator:
             "metadata": {},
         }
 
-    def aggregate_results(self, fold_reports):
-        summary = {}
-
-        for split in ["train", "test"]:
-            summary[split] = {}
-
-            for metric in fold_reports[0][split]:
-                values = np.array([report[split][metric] for report in fold_reports])
-
-                valid_values = values[np.isfinite(values)]
-
-                n_valid = len(valid_values)
-
-                summary[split][metric] = {
-                    "mean": float(np.mean(valid_values)) if n_valid > 0 else None,
-                    "std": float(np.std(valid_values, ddof=1)) if n_valid > 1 else None,
-                    "n_valid": n_valid,
-                }
-
-        return summary
-
     def run(self, X, y, ctrl, ids, folds=None):
         fold_reports = []
         fold_details = []
@@ -115,7 +95,7 @@ class CrossValidator:
             "tuning_enabled": False,
         }
 
-        summary = self.aggregate_results(fold_reports)
+        summary = aggregate_results(fold_reports)
 
         return {
             "validation": validation,
