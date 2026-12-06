@@ -2,9 +2,6 @@ import numpy as np
 from sklearn.model_selection import KFold
 from src.validation.utils import aggregate_results
 
-from src.evaluation.evaluate import Evaluate
-
-
 class CrossValidator:
     def __init__(
         self,
@@ -12,13 +9,11 @@ class CrossValidator:
         n_splits=5,
         shuffle=True,
         random_state=42,
-        eval_config=None,
     ):
         self.trainer = trainer
         self.n_splits = n_splits
         self.shuffle = shuffle
         self.random_state = random_state
-        self.eval_config = eval_config or {}
 
     def split_folds(self, X):
         kfold = KFold(
@@ -29,7 +24,7 @@ class CrossValidator:
 
         return kfold.split(X)
 
-    def run_fold(self, X, y, ctrl, train_idx, test_idx):
+    def run_fold(self, X, y, evaluator, train_idx, test_idx):
         X_train = X[train_idx]
         X_test = X[test_idx]
 
@@ -42,8 +37,6 @@ class CrossValidator:
         y_pred_train = self.trainer.predict(X_train)
         y_pred_test = self.trainer.predict(X_test)
 
-        evaluator = Evaluate(ctrl, **self.eval_config)
-
         metrics = evaluator.report(y_train, y_pred_train, y_test, y_pred_test)
 
         return {
@@ -55,7 +48,7 @@ class CrossValidator:
             "metadata": {},
         }
 
-    def run(self, X, y, ctrl, ids, folds=None):
+    def run(self, X, y, ids, evaluator, folds=None):
         fold_reports = []
         fold_details = []
         ids = np.asarray(ids)
@@ -66,7 +59,7 @@ class CrossValidator:
             folds = self.split_folds(X)
 
         for fold, (train_idx, test_idx) in enumerate(folds, start=1):
-            fold_results = self.run_fold(X, y, ctrl, train_idx, test_idx)
+            fold_results = self.run_fold(X, y, evaluator, train_idx, test_idx)
 
             fold_reports.append(fold_results["metrics"])
 

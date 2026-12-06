@@ -11,18 +11,16 @@ class Validator:
         n_splits=5,
         shuffle=True,
         random_state=42,
-        eval_config=None,
     ):
         self.trainer = trainer
         self.method = method
         self.n_splits = n_splits
         self.shuffle = shuffle
         self.random_state = random_state
-        self.eval_config = eval_config or {}
 
     def select_strategy(self):
         if self.method == "holdout":
-            return HoldoutValidator(self.trainer, eval_config=self.eval_config)
+            return HoldoutValidator(self.trainer)
 
         elif self.method == "cross_validation":
             return CrossValidator(
@@ -30,17 +28,16 @@ class Validator:
                 n_splits=self.n_splits,
                 shuffle=self.shuffle,
                 random_state=self.random_state,
-                eval_config=self.eval_config,
             )
 
         else:
             raise ValueError(f"Unknown validation method: {self.method}")
 
-    def run(self, X, y, ctrl, ids, folds=None):
+    def run(self, X, y, ids, evaluator, folds=None):
         strategy = self.select_strategy()
 
         if self.method == "holdout":
-            return strategy.run(X, y, ctrl, ids)
+            return strategy.run(X, y, ids, evaluator)
 
         elif self.method == "cross_validation":
-            return strategy.run(X, y, ctrl, ids, folds=folds)
+            return strategy.run(X, y, ids, evaluator, folds=folds)

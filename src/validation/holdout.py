@@ -2,16 +2,14 @@ import numpy as np
 from sklearn.model_selection import train_test_split
 from src.validation.utils import aggregate_results
 
-from src.evaluation.evaluate import Evaluate
 from src.training.trainer import Trainer
 
 
 class HoldoutValidator:
-    def __init__(self, trainer: Trainer, eval_config=None):
+    def __init__(self, trainer: Trainer):
         self.trainer = trainer
-        self.eval_config = eval_config or {}
 
-    def run(self, X, y, ctrl, ids):
+    def run(self, X, y, ids, evaluator):
         indices = np.arange(len(X))
         
         train_idx, test_idx = train_test_split(indices, test_size=self.trainer.test_size, 
@@ -28,8 +26,6 @@ class HoldoutValidator:
 
         y_pred_train = self.trainer.predict(X_train)
         y_pred_test = self.trainer.predict(X_test)
-
-        evaluator = Evaluate(ctrl, **self.eval_config)
 
         metrics = evaluator.report(y_train, y_pred_train, y_test, y_pred_test)
 

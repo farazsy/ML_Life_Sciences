@@ -20,16 +20,7 @@ class Orch:
         self.y_processed = None
         self.ctrl = None
         self.ids = None
-
-        # Training
-        self.X_train = None
-        self.X_test = None
-        self.y_train = None
-        self.y_test = None
-
-        # Predictions
-        self.y_pred_train = None
-        self.y_pred_test = None
+        self.target_genes = None
 
         # Results
         self.report = None
@@ -41,7 +32,6 @@ class Orch:
 
         self.validator = Validator(
             trainer=self.trainer,
-            eval_config=config.get("Evaluate", {}),
             **config.get("Validator", {}),
         )
 
@@ -71,54 +61,65 @@ class Orch:
         # Build X and y
         self.X_processed = np.stack(dataset["embedding"].values)
 
-        self.y_processed = dataset.drop(columns=["pert", "embedding"]).to_numpy(
-            dtype=float
-        )
+        targets = dataset.drop(columns=["pert", "embedding"])
+
+        self.target_genes = targets.columns.tolist()
+        self.y_processed = targets.to_numpy(dtype=float)
 
         # Control and perturbation IDs
-        self.ctrl = self.preparation.ctrl.drop(columns=["pert"]).to_numpy(dtype=float)
+        self.ctrl = self.preparation.ctrl[self.target_genes].to_numpy(dtype=float)
 
         self.ids = dataset["pert"].to_numpy()
 
     def run_training(self):
-        """Run one holdout training and evaluation experiment."""
+        """Train a model on the entire prepared dataset."""
 
-        # Split data
-        (
-            self.X_train,
-            self.X_test,
-            self.y_train,
-            self.y_test,
-        ) = self.trainer.split_data(self.X_processed, self.y_processed)
+        self.prepare_data()
 
-        # Train model
         self.trainer.load_model()
-        self.trainer.train(self.X_train, self.y_train)
+        self.trainer.train(self.X_processed, self.y_processed)
 
-        # Generate predictions
-        self.y_pred_train = self.trainer.predict(self.X_train)
+        return self.trainer
 
-        self.y_pred_test = self.trainer.predict(self.X_test)
+    def run_validation(self, folds=None):
+        """Run the configured validation strategy."""
 
-        # Evaluate
-        self.evaluate = Evaluate(self.ctrl, **self.config.get("Evaluate", {}))
-
-        self.report = self.evaluate.report(
-            self.y_train, self.y_pred_train, self.y_test, self.y_pred_test
+        self.evaluate = Evaluate(
+            self.ctrl,
+            **self.config.get("Evaluate", {})
         )
-
-        return self.report
-
-    def run_cross_validation(self, folds=None):
-        """Run cross-validation."""
 
         self.report = self.validator.run(
             X=self.X_processed,
             y=self.y_processed,
-            ctrl=self.ctrl,
             ids=self.ids,
+            evaluator = self.evaluate,
             folds=folds,
         )
+
+        return self.report
+    
+    def run_experiment(self, folds=None):
+        """Run a single experiment and return standardized results."""
+
+        self.prepare_data()
+
+        validation_results = self.run_validation(folds=folds)
+
+        data = {
+            "perturbation_ids": self.ids,
+            "target_genes": self.target_genes,
+            "y_true": self.y_processed,
+            "control": self.ctrl,
+        }
+
+        self.report = {
+            "config": self.config,
+            "validation": validation_results["validation"],
+            "data": data,
+            "folds": validation_results["folds"],
+            "summary": validation_results["summary"],
+        }
 
         return self.report
 
@@ -129,18 +130,14 @@ class Orch:
         """
         pass
 
-    def run(self, mode="train", folds=None):
-        """Execute the selected experiment workflow."""
+    def run(self, experiment_id=None, folds=None):
+        """Execute an individual experiment."""
 
-        self.prepare_data()
+        if experiment_id is None:
+            experiment_id = self.config["Trainer"]["model_name"]
 
-        if mode == "train":
-            self.run_training()
+        experiment_results = self.run_experiment(folds=folds)
 
-        elif mode == "cross_validation":
-            self.run_cross_validation(folds=folds)
+        results = {experiment_id: experiment_results}
 
-        else:
-            raise ValueError(f"Unknown experiment mode: {mode}")
-
-        return self.report
+        return results
