@@ -40,12 +40,16 @@ class Evaluate:
 
         return y_true, y_pred
 
-    def _rowwise_metric(self, y_true, y_pred, metric):
+    def _rowwise_metric(self, y_true, y_pred, metric, per_perturbation=False):
 
         results = []
 
         for true_row, pred_row in zip(y_true, y_pred):
             results.append(metric(true_row, pred_row))
+
+        # One value per perturbation (used for the per-perturbation boxplots)
+        if per_perturbation:
+            return np.asarray(results, dtype=float)
 
         return float(np.mean(results))
 
@@ -53,32 +57,43 @@ class Evaluate:
     # Individual metrics
     # -------------------------
 
-    def mse(self, y_true, y_pred):
+    def mse(self, y_true, y_pred, per_perturbation=False):
         """Mean Squared Error."""
-        return self._rowwise_metric(y_true, y_pred, mean_squared_error)
-
-    def rmse(self, y_true, y_pred):
-        """Root Mean Squared Error, averaged per perturbation."""
         return self._rowwise_metric(
-            y_true, y_pred, lambda true, pred: np.sqrt(mean_squared_error(true, pred))
+            y_true, y_pred, mean_squared_error, per_perturbation
         )
 
-    def mae(self, y_true, y_pred):
-        """Mean Absolute Error."""
-        return self._rowwise_metric(y_true, y_pred, mean_absolute_error)
+    def rmse(self, y_true, y_pred, per_perturbation=False):
+        """Root Mean Squared Error, averaged per perturbation."""
+        return self._rowwise_metric(
+            y_true,
+            y_pred,
+            lambda true, pred: np.sqrt(mean_squared_error(true, pred)),
+            per_perturbation,
+        )
 
-    def pearson(self, y_true, y_pred):
+    def mae(self, y_true, y_pred, per_perturbation=False):
+        """Mean Absolute Error."""
+        return self._rowwise_metric(
+            y_true, y_pred, mean_absolute_error, per_perturbation
+        )
+
+    def pearson(self, y_true, y_pred, per_perturbation=False):
         """Mean Pearson correlation across perturbations."""
 
-        return self._rowwise_metric(y_true, y_pred, self._pearson_row)
+        return self._rowwise_metric(
+            y_true, y_pred, self._pearson_row, per_perturbation
+        )
 
-    def pearson_delta(self, y_true, y_pred):
+    def pearson_delta(self, y_true, y_pred, per_perturbation=False):
         """Pearson correlation of expression changes relative to controls."""
 
         true_delta = y_true - self.control_mean
         pred_delta = y_pred - self.control_mean
 
-        return self._rowwise_metric(true_delta, pred_delta, self._pearson_row)
+        return self._rowwise_metric(
+            true_delta, pred_delta, self._pearson_row, per_perturbation
+        )
 
     @staticmethod
     def _pearson_row(true, pred):
@@ -108,6 +123,25 @@ class Evaluate:
                 raise ValueError(f"Unknown metric: {metric_name}")
 
             results[metric_name] = metric_function(y_true, y_pred)
+
+        return results
+
+    def evaluate_per_perturbation(self, y_true, y_pred):
+        """Like evaluate(), but one value per perturbation for each metric."""
+
+        y_true, y_pred = self._validate(y_true, y_pred)
+
+        results = {}
+
+        for metric_name in self.metrics:
+            metric_function = getattr(self, metric_name, None)
+
+            if metric_function is None or not callable(metric_function):
+                raise ValueError(f"Unknown metric: {metric_name}")
+
+            results[metric_name] = metric_function(
+                y_true, y_pred, per_perturbation=True
+            )
 
         return results
 
