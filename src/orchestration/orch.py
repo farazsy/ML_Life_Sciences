@@ -43,6 +43,32 @@ class Orch:
             config = json.load(f)
 
         return cls(config)
+    
+    @staticmethod
+    def load_benchmark_configs(benchmark_path):
+        """Load individual experiment configs and apply shared settings."""
+
+        with open(benchmark_path, "r") as f:
+            benchmark_config = json.load(f)
+
+        experiments = {}
+
+        for model in benchmark_config["models"]:
+            experiment_id = model['id']
+
+            if experiment_id in experiments:
+                raise ValueError(f"Duplicate experiment ID: {experiment_id}")
+            
+            with open(model["config"], "r") as f:
+                config = json.load(f)
+
+            for section in ["Validator", "Evaluate"]:
+                config.setdefault(section, {})
+                config[section].update(benchmark_config.get(section, {}))
+
+            experiments[experiment_id] = config
+
+        return experiments
 
     def prepare_data(self):
         """Load and prepare the dataset."""
@@ -70,16 +96,6 @@ class Orch:
         self.ctrl = self.preparation.ctrl[self.target_genes].to_numpy(dtype=float)
 
         self.ids = dataset["pert"].to_numpy()
-
-    def run_training(self):
-        """Train a model on the entire prepared dataset."""
-
-        self.prepare_data()
-
-        self.trainer.load_model()
-        self.trainer.train(self.X_processed, self.y_processed)
-
-        return self.trainer
 
     def run_validation(self, folds=None):
         """Run the configured validation strategy."""
@@ -122,13 +138,16 @@ class Orch:
         }
 
         return self.report
+    
+    def run_training(self):
+        """Train a model on the entire prepared dataset."""
 
-    def run_multi_model_comparison(self):
-        """
-        Input: Array of configs
-        Output: dict Predictions, dict evalutation reports
-        """
-        pass
+        self.prepare_data()
+
+        self.trainer.load_model()
+        self.trainer.train(self.X_processed, self.y_processed)
+
+        return self.trainer
 
     def run(self, experiment_id=None, folds=None):
         """Execute an individual experiment."""
@@ -139,5 +158,22 @@ class Orch:
         experiment_results = self.run_experiment(folds=folds)
 
         results = {experiment_id: experiment_results}
+
+        return results
+    
+    @classmethod
+    def run_multi_model_comparison(cls, benchmark_path):
+        """Run multiple experiments and collect standardized results."""
+
+        experiments = cls.load_benchmark_configs(benchmark_path)
+
+        results = {}
+
+        for experiment_id, config in experiments.items():
+            print(f"\nRunning experiment: {experiment_id}")
+
+            orch = cls(config)
+
+            results[experiment_id] = orch.run_experiment()
 
         return results
