@@ -132,6 +132,30 @@ class Orch:
                 "ctrl": self.ctrl,
             }
 
+    @staticmethod
+    def check_data_compatibility(reference, current):
+        """check whether two prepared datasets are compatible."""
+
+        if not np.array_equal(reference.ids, current.ids):
+            raise ValueError(
+                "Incompatible datasets: perturbation IDs or ordering differ."
+            )
+        
+        if reference.target_genes != current.target_genes:
+            raise ValueError(
+                "Incompatable datasets: target genes or ordering differ."
+            )
+        
+        if not np.array_equal(reference.y_processed, current.y_processed):
+            raise ValueError(
+                "Incompatible datasets: target values differ."
+            )
+        
+        if not np.array_equal(reference.ctrl, current.ctrl):
+            raise ValueError(
+                "Incompatible datasets: control values differ."
+            )
+
     def run_validation(self, folds=None):
         """Run the configured validation strategy."""
 
@@ -150,10 +174,13 @@ class Orch:
 
         return self.report
     
-    def run_experiment(self, folds=None, data_cache=None):
+    def run_experiment(self, folds=None, data_cache=None, reference=None):
         """Run a single experiment and return standardized results."""
 
         self.prepare_data(data_cache=data_cache)
+
+        if reference is not None:
+            self.check_data_compatibility(reference, self)
 
         validation_results = self.run_validation(folds=folds)
 
@@ -204,12 +231,19 @@ class Orch:
 
         results = {}
         data_cache = {}
+        reference = None
 
         for experiment_id, config in experiments.items():
             print(f"\nRunning experiment: {experiment_id}")
 
             orch = cls(config)
 
-            results[experiment_id] = orch.run_experiment(data_cache=data_cache)
+            results[experiment_id] = orch.run_experiment(
+                data_cache=data_cache,
+                reference=reference,
+            )
+
+            if reference is None:
+                reference = orch
 
         return results
