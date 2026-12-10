@@ -69,9 +69,35 @@ class Orch:
             experiments[experiment_id] = config
 
         return experiments
+    
+    @staticmethod
+    def get_data_key(config):
+        """Generate a cache key based on the data configuration"""
 
-    def prepare_data(self):
+        data_config = {
+            "DataIngestion": config["DataIngestion"],
+            "DataPreparation": config.get("DataPreparation", {}),
+        }
+
+        return json.dumps(data_config, sort_keys=True)
+
+    def prepare_data(self, data_cache=None):
         """Load and prepare the dataset."""
+
+        if data_cache is not None:
+            data_key = self.get_data_key(self.config)
+
+            if data_key in data_cache:
+                cached_data = data_cache[data_key]
+
+                self.X_processed = cached_data["X_processed"]
+                self.y_processed = cached_data["y_processed"]
+                self.ids = cached_data["ids"]
+                self.target_genes = cached_data["target_genes"]
+                self.ctrl = cached_data["ctrl"]
+
+                print("Reusing prepared data.")
+                return
 
         # Ingestion
         self.ingestion.load(**self.config["DataIngestion"])
@@ -97,6 +123,15 @@ class Orch:
 
         self.ids = dataset["pert"].to_numpy()
 
+        if data_cache is not None:
+            data_cache[data_key] = {
+                "X_processed": self.X_processed,
+                "y_processed": self.y_processed,
+                "ids": self.ids,
+                "target_genes": self.target_genes,
+                "ctrl": self.ctrl,
+            }
+
     def run_validation(self, folds=None):
         """Run the configured validation strategy."""
 
@@ -115,10 +150,10 @@ class Orch:
 
         return self.report
     
-    def run_experiment(self, folds=None):
+    def run_experiment(self, folds=None, data_cache=None):
         """Run a single experiment and return standardized results."""
 
-        self.prepare_data()
+        self.prepare_data(data_cache=data_cache)
 
         validation_results = self.run_validation(folds=folds)
 
@@ -168,12 +203,13 @@ class Orch:
         experiments = cls.load_benchmark_configs(benchmark_path)
 
         results = {}
+        data_cache = {}
 
         for experiment_id, config in experiments.items():
             print(f"\nRunning experiment: {experiment_id}")
 
             orch = cls(config)
 
-            results[experiment_id] = orch.run_experiment()
+            results[experiment_id] = orch.run_experiment(data_cache=data_cache)
 
         return results
