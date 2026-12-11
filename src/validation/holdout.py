@@ -6,14 +6,42 @@ from src.training.trainer import Trainer
 
 
 class HoldoutValidator:
-    def __init__(self, trainer: Trainer):
+    def __init__(
+            self, 
+            trainer: Trainer,
+            test_size=0.2,
+            shuffle=True,
+            random_state=42,
+        ):
         self.trainer = trainer
+        self.test_size = test_size
+        self.shuffle = shuffle
+        self.random_state = random_state
 
-    def run(self, X, y, ids, evaluator):
+    def split_folds(self, X):
         indices = np.arange(len(X))
-        
-        train_idx, test_idx = train_test_split(indices, test_size=self.trainer.test_size, 
-                                               random_state=self.trainer.random_state)
+
+        train_idx, test_idx = train_test_split(
+            indices,
+            test_size=self.test_size,
+            shuffle=self.shuffle,
+            random_state=self.random_state if self.shuffle else None,
+        )
+
+        return [(train_idx, test_idx)]
+
+    def run(self, X, y, ids, evaluator, folds=None):
+        ids = np.asarray(ids)
+
+        provided_folds = folds is not None
+
+        if folds is None:
+            folds = self.split_folds(X)
+
+        if len(folds) != 1:
+            raise ValueError("Holdout validation requires exactly one split.")
+         
+        train_idx, test_idx = folds[0]
         
         X_train = X[train_idx]
         X_test = X[test_idx]
@@ -48,10 +76,16 @@ class HoldoutValidator:
         validation = {
             "method": "holdout",
             "n_splits": 1,
-            "fold_source": "generated",
-            "shuffle": True,
-            "random_state": self.trainer.random_state,
-            "test_size": self.trainer.test_size,
+            "fold_source": "provided" if provided_folds else "generated",
+            "shuffle": None if provided_folds else self.shuffle,
+            "random_state": (
+                None if provided_folds or not self.shuffle
+                else self.random_state
+            ),
+            "test_size": (
+                len(test_idx) / len(X)
+                if provided_folds else self.test_size
+            ),
             "tuning_enabled": False,
         }
 

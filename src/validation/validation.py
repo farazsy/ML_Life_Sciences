@@ -11,16 +11,23 @@ class Validator:
         n_splits=5,
         shuffle=True,
         random_state=42,
+        test_size=0.2,
     ):
         self.trainer = trainer
         self.method = method
         self.n_splits = n_splits
         self.shuffle = shuffle
         self.random_state = random_state
+        self.test_size = test_size
 
     def select_strategy(self):
         if self.method == "holdout":
-            return HoldoutValidator(self.trainer)
+            return HoldoutValidator(
+                trainer=self.trainer,
+                test_size=self.test_size,
+                shuffle=self.shuffle,
+                random_state=self.random_state,
+            )
 
         elif self.method == "cross_validation":
             return CrossValidator(
@@ -33,11 +40,30 @@ class Validator:
         else:
             raise ValueError(f"Unknown validation method: {self.method}")
 
+    def generate_splits(self, X):
+        """Generate validation splits using the selected strategy."""
+        strategy = self.select_strategy()
+
+        return list(strategy.split_folds(X))
+    
+    def get_split_config(self):
+        """Return the effective settings used for split generation."""
+
+        return {
+            "method": self.method,
+            "n_splits": (
+                1 if self.method == "holdout" else self.n_splits
+            ),
+            "shuffle": self.shuffle,
+            "random_state": (
+                self.random_state if self.shuffle else None
+            ),
+            "test_size": (
+                self.test_size if self.method == "holdout" else None
+            ),
+        }
+    
     def run(self, X, y, ids, evaluator, folds=None):
         strategy = self.select_strategy()
 
-        if self.method == "holdout":
-            return strategy.run(X, y, ids, evaluator)
-
-        elif self.method == "cross_validation":
-            return strategy.run(X, y, ids, evaluator, folds=folds)
+        return strategy.run(X, y, ids, evaluator, folds=folds)
