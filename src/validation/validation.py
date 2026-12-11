@@ -1,17 +1,18 @@
 from src.training.trainer import Trainer
 from src.validation.cross_validation import CrossValidator
 from src.validation.holdout import HoldoutValidator
+from src.validation.utils import DEFAULT_VALIDATION_CONFIG
 
 
 class Validator:
     def __init__(
         self,
         trainer: Trainer,
-        method="holdout",
-        n_splits=5,
-        shuffle=True,
-        random_state=42,
-        test_size=0.2,
+        method=DEFAULT_VALIDATION_CONFIG["method"],
+        n_splits=DEFAULT_VALIDATION_CONFIG["n_splits"],
+        shuffle=DEFAULT_VALIDATION_CONFIG["shuffle"],
+        random_state=DEFAULT_VALIDATION_CONFIG["random_state"],
+        test_size=DEFAULT_VALIDATION_CONFIG["test_size"],
     ):
         self.trainer = trainer
         self.method = method

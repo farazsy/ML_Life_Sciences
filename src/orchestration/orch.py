@@ -1,12 +1,14 @@
 import json
 
 import numpy as np
+from copy import deepcopy
 
 from src.data_ingestion.data_ingestion import DataIngestion
 from src.data_preparation.data_preparation import DataPreparation
 from src.evaluation.evaluate import Evaluate
 from src.training.trainer import Trainer
 from src.validation.validation import Validator
+from src.validation.utils import DEFAULT_VALIDATION_CONFIG
 
 
 class Orch:
@@ -53,13 +55,7 @@ class Orch:
 
         experiments = {}
 
-        shared_validation = {
-            "method": "holdout",
-            "n_splits": 5,
-            "shuffle": True,
-            "random_state": 42,
-            "test_size": 0.2,
-        }
+        shared_validation = DEFAULT_VALIDATION_CONFIG.copy()
 
         shared_validation.update(
             benchmark_config.get("Validator", {})
@@ -159,7 +155,7 @@ class Orch:
         
         if reference.target_genes != current.target_genes:
             raise ValueError(
-                "Incompatable datasets: target genes or ordering differ."
+                "Incompatible datasets: target genes or ordering differ."
             )
         
         if not np.array_equal(reference.y_processed, current.y_processed):
@@ -180,17 +176,16 @@ class Orch:
             **self.config.get("Evaluate", {})
         )
 
-        self.report = self.validator.run(
+        return self.validator.run(
             X=self.X_processed,
             y=self.y_processed,
             ids=self.ids,
             evaluator = self.evaluate,
             folds=folds,
         )
-
-        return self.report
     
     def run_prepared_experiment(self, folds=None):
+        """Validate an already prepared dataset and assemble standardized results."""
         validation_results = self.run_validation(folds=folds)
 
         data = {
@@ -201,7 +196,7 @@ class Orch:
         }
 
         self.report = {
-            "config": self.config,
+            "config": deepcopy(self.config),
             "validation": validation_results["validation"],
             "data": data,
             "folds": validation_results["folds"],
@@ -209,14 +204,6 @@ class Orch:
         }
 
         return self.report
-    
-    def run_experiment(self, folds=None, data_cache=None, reference=None):
-        self.prepare_data(data_cache=data_cache)
-
-        if reference is not None:
-            self.check_data_compatibility(reference, self)
-
-        return self.run_prepared_experiment(folds=folds)
     
     def run_training(self):
         """Train a model on the entire prepared dataset."""
@@ -234,7 +221,9 @@ class Orch:
         if experiment_id is None:
             experiment_id = self.config["Trainer"]["model_name"]
 
-        experiment_results = self.run_experiment(folds=folds)
+        self.prepare_data()
+
+        experiment_results = self.run_prepared_experiment(folds=folds)
 
         results = {experiment_id: experiment_results}
 
@@ -248,28 +237,33 @@ class Orch:
 
         results = {}
         data_cache = {}
+        prepared_experiments = {}
         reference = None
-        shared_folds = None
-        shared_split_config = None
 
         for experiment_id, config in experiments.items():
-            print(f"\nRunning experiment: {experiment_id}")
+            print(f"\nPreparing experiment: {experiment_id}")
 
             orch = cls(config)
-
             orch.prepare_data(data_cache=data_cache)
 
             if reference is None:
                 reference = orch
-
-                shared_folds = orch.validator.generate_splits(
-                    orch.X_processed
-                )
-
-                shared_split_config = orch.validator.get_split_config()
-
             else:
                 cls.check_data_compatibility(reference, orch)
+
+            prepared_experiments[experiment_id] = orch
+
+        if reference is None:
+                raise ValueError("Benchmark contains no experiments")
+
+        shared_folds = reference.validator.generate_splits(
+            reference.X_processed
+        )
+
+        shared_split_config = reference.validator.get_split_config()
+
+        for experiment_id, orch in prepared_experiments.items():
+            print(f"\nRunning experiment: {experiment_id}")
 
             results[experiment_id] = orch.run_prepared_experiment(
                 folds=shared_folds

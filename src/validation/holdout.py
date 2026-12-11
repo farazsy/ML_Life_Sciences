@@ -1,6 +1,6 @@
 import numpy as np
 from sklearn.model_selection import train_test_split
-from src.validation.utils import aggregate_results
+from src.validation.utils import aggregate_results, DEFAULT_VALIDATION_CONFIG
 
 from src.training.trainer import Trainer
 
@@ -9,9 +9,9 @@ class HoldoutValidator:
     def __init__(
             self, 
             trainer: Trainer,
-            test_size=0.2,
-            shuffle=True,
-            random_state=42,
+            test_size=DEFAULT_VALIDATION_CONFIG["test_size"],
+            shuffle=DEFAULT_VALIDATION_CONFIG["shuffle"],
+            random_state=DEFAULT_VALIDATION_CONFIG["random_state"],
         ):
         self.trainer = trainer
         self.test_size = test_size

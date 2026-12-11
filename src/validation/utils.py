@@ -1,6 +1,24 @@
 import numpy as np
 
+DEFAULT_VALIDATION_CONFIG = {
+    #general settings
+    "method": "holdout",
+    "shuffle": True,
+    "random_state": 42,
+
+    #cross_val settings
+    "n_splits": 5,
+
+    #holdout settings
+    "test_size": 0.2,
+}
+
 def aggregate_results(fold_reports):
+    '''Aggregate finite metric values across validation folds.'''
+
+    if not fold_reports:
+        raise ValueError("No validation folds to aggregate.")
+    
     summary = {}
 
     for split in ["train", "test"]:

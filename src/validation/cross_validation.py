@@ -1,14 +1,14 @@
 import numpy as np
 from sklearn.model_selection import KFold
-from src.validation.utils import aggregate_results
+from src.validation.utils import aggregate_results, DEFAULT_VALIDATION_CONFIG
 
 class CrossValidator:
     def __init__(
         self,
         trainer,
-        n_splits=5,
-        shuffle=True,
-        random_state=42,
+        n_splits=DEFAULT_VALIDATION_CONFIG["n_splits"],
+        shuffle=DEFAULT_VALIDATION_CONFIG["shuffle"],
+        random_state=DEFAULT_VALIDATION_CONFIG["random_state"],
     ):
         self.trainer = trainer
         self.n_splits = n_splits
