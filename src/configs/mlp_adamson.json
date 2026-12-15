@@ -12,7 +12,6 @@
   "Trainer": {
     "model_name": "mlp",
     "model_params": {},
-    "test_size": 0.2,
     "random_state": 42
   },
   "Validator": {

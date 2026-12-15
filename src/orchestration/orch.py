@@ -1,12 +1,14 @@
 import json
 
 import numpy as np
+from copy import deepcopy
 
 from src.data_ingestion.data_ingestion import DataIngestion
 from src.data_preparation.data_preparation import DataPreparation
 from src.evaluation.evaluate import Evaluate
 from src.training.trainer import Trainer
 from src.validation.validation import Validator
+from src.validation.utils import DEFAULT_VALIDATION_CONFIG
 
 
 class Orch:
@@ -20,16 +22,7 @@ class Orch:
         self.y_processed = None
         self.ctrl = None
         self.ids = None
-
-        # Training
-        self.X_train = None
-        self.X_test = None
-        self.y_train = None
-        self.y_test = None
-
-        # Predictions
-        self.y_pred_train = None
-        self.y_pred_test = None
+        self.target_genes = None
 
         # Results
         self.report = None
@@ -41,7 +34,6 @@ class Orch:
 
         self.validator = Validator(
             trainer=self.trainer,
-            eval_config=config.get("Evaluate", {}),
             **config.get("Validator", {}),
         )
 
@@ -53,9 +45,71 @@ class Orch:
             config = json.load(f)
 
         return cls(config)
+    
+    @staticmethod
+    def load_benchmark_configs(benchmark_path):
+        """Load individual experiment configs and apply shared settings."""
 
-    def prepare_data(self):
+        with open(benchmark_path, "r") as f:
+            benchmark_config = json.load(f)
+
+        experiments = {}
+
+        shared_validation = DEFAULT_VALIDATION_CONFIG.copy()
+
+        shared_validation.update(
+            benchmark_config.get("Validator", {})
+        )
+
+        for model in benchmark_config["models"]:
+            experiment_id = model['id']
+
+            if experiment_id in experiments:
+                raise ValueError(f"Duplicate experiment ID: {experiment_id}")
+            
+            with open(model["config"], "r") as f:
+                config = json.load(f)
+
+            config.setdefault("Validator", {})
+            config["Validator"].update(shared_validation)
+
+            config.setdefault("Evaluate", {})
+            config["Evaluate"].update(
+                benchmark_config.get("Evaluate", {})
+            )
+
+            experiments[experiment_id] = config
+
+        return experiments
+    
+    @staticmethod
+    def get_data_key(config):
+        """Generate a cache key based on the data configuration"""
+
+        data_config = {
+            "DataIngestion": config["DataIngestion"],
+            "DataPreparation": config.get("DataPreparation", {}),
+        }
+
+        return json.dumps(data_config, sort_keys=True)
+
+    def prepare_data(self, data_cache=None):
         """Load and prepare the dataset."""
+
+        if data_cache is not None:
+            data_key = self.get_data_key(self.config)
+
+            if data_key in data_cache:
+                cached_data = data_cache[data_key]
+
+                self.X_processed = cached_data["X_processed"]
+                self.y_processed = cached_data["y_processed"]
+                self.ids = cached_data["ids"]
+                self.target_genes = cached_data["target_genes"]
+                self.ctrl = cached_data["ctrl"]
+
+                print("Reusing prepared data.")
+                return
 
         # Ingestion
         self.ingestion.load(**self.config["DataIngestion"])
@@ -71,76 +125,154 @@ class Orch:
         # Build X and y
         self.X_processed = np.stack(dataset["embedding"].values)
 
-        self.y_processed = dataset.drop(columns=["pert", "embedding"]).to_numpy(
-            dtype=float
-        )
+        targets = dataset.drop(columns=["pert", "embedding"])
+
+        self.target_genes = targets.columns.tolist()
+        self.y_processed = targets.to_numpy(dtype=float)
 
         # Control and perturbation IDs
-        self.ctrl = self.preparation.ctrl.drop(columns=["pert"]).to_numpy(dtype=float)
+        self.ctrl = self.preparation.ctrl[self.target_genes].to_numpy(dtype=float)
 
         self.ids = dataset["pert"].to_numpy()
 
-    def run_training(self):
-        """Run one holdout training and evaluation experiment."""
+        if data_cache is not None:
+            data_cache[data_key] = {
+                "X_processed": self.X_processed,
+                "y_processed": self.y_processed,
+                "ids": self.ids,
+                "target_genes": self.target_genes,
+                "ctrl": self.ctrl,
+            }
 
-        # Split data
-        (
-            self.X_train,
-            self.X_test,
-            self.y_train,
-            self.y_test,
-        ) = self.trainer.split_data(self.X_processed, self.y_processed)
+    @staticmethod
+    def check_data_compatibility(reference, current):
+        """check whether two prepared datasets are compatible."""
 
-        # Train model
-        self.trainer.load_model()
-        self.trainer.train(self.X_train, self.y_train)
+        if not np.array_equal(reference.ids, current.ids):
+            raise ValueError(
+                "Incompatible datasets: perturbation IDs or ordering differ."
+            )
+        
+        if reference.target_genes != current.target_genes:
+            raise ValueError(
+                "Incompatible datasets: target genes or ordering differ."
+            )
+        
+        if not np.array_equal(reference.y_processed, current.y_processed):
+            raise ValueError(
+                "Incompatible datasets: target values differ."
+            )
+        
+        if not np.array_equal(reference.ctrl, current.ctrl):
+            raise ValueError(
+                "Incompatible datasets: control values differ."
+            )
 
-        # Generate predictions
-        self.y_pred_train = self.trainer.predict(self.X_train)
+    def run_validation(self, folds=None):
+        """Run the configured validation strategy."""
 
-        self.y_pred_test = self.trainer.predict(self.X_test)
-
-        # Evaluate
-        self.evaluate = Evaluate(self.ctrl, **self.config.get("Evaluate", {}))
-
-        self.report = self.evaluate.report(
-            self.y_train, self.y_pred_train, self.y_test, self.y_pred_test
+        self.evaluate = Evaluate(
+            self.ctrl,
+            **self.config.get("Evaluate", {})
         )
 
-        return self.report
-
-    def run_cross_validation(self, folds=None):
-        """Run cross-validation."""
-
-        self.report = self.validator.run(
+        return self.validator.run(
             X=self.X_processed,
             y=self.y_processed,
-            ctrl=self.ctrl,
             ids=self.ids,
+            evaluator = self.evaluate,
             folds=folds,
         )
+    
+    def run_prepared_experiment(self, folds=None):
+        """Validate an already prepared dataset and assemble standardized results."""
+        validation_results = self.run_validation(folds=folds)
+
+        data = {
+            "perturbation_ids": self.ids,
+            "target_genes": self.target_genes,
+            "y_true": self.y_processed,
+            "control": self.ctrl,
+        }
+
+        self.report = {
+            "config": deepcopy(self.config),
+            "validation": validation_results["validation"],
+            "data": data,
+            "folds": validation_results["folds"],
+            "summary": validation_results["summary"],
+        }
 
         return self.report
-
-    def run_multi_model_comparison(self):
-        """
-        Input: Array of configs
-        Output: dict Predictions, dict evalutation reports
-        """
-        pass
-
-    def run(self, mode="train", folds=None):
-        """Execute the selected experiment workflow."""
+    
+    def run_training(self):
+        """Train a model on the entire prepared dataset."""
 
         self.prepare_data()
 
-        if mode == "train":
-            self.run_training()
+        self.trainer.load_model()
+        self.trainer.train(self.X_processed, self.y_processed)
 
-        elif mode == "cross_validation":
-            self.run_cross_validation(folds=folds)
+        return self.trainer
 
-        else:
-            raise ValueError(f"Unknown experiment mode: {mode}")
+    def run(self, experiment_id=None, folds=None):
+        """Execute an individual experiment."""
 
-        return self.report
+        if experiment_id is None:
+            experiment_id = self.config["Trainer"]["model_name"]
+
+        self.prepare_data()
+
+        experiment_results = self.run_prepared_experiment(folds=folds)
+
+        results = {experiment_id: experiment_results}
+
+        return results
+    
+    @classmethod
+    def run_multi_model_comparison(cls, benchmark_path):
+        """Run multiple experiments and collect standardized results."""
+
+        experiments = cls.load_benchmark_configs(benchmark_path)
+
+        results = {}
+        data_cache = {}
+        prepared_experiments = {}
+        reference = None
+
+        for experiment_id, config in experiments.items():
+            print(f"\nPreparing experiment: {experiment_id}")
+
+            orch = cls(config)
+            orch.prepare_data(data_cache=data_cache)
+
+            if reference is None:
+                reference = orch
+            else:
+                cls.check_data_compatibility(reference, orch)
+
+            prepared_experiments[experiment_id] = orch
+
+        if reference is None:
+                raise ValueError("Benchmark contains no experiments")
+
+        shared_folds = reference.validator.generate_splits(
+            reference.X_processed
+        )
+
+        shared_split_config = reference.validator.get_split_config()
+
+        for experiment_id, orch in prepared_experiments.items():
+            print(f"\nRunning experiment: {experiment_id}")
+
+            results[experiment_id] = orch.run_prepared_experiment(
+                folds=shared_folds
+            )
+
+            results[experiment_id]["validation"].update(
+                shared_split_config
+            )
+
+            results[experiment_id]["validation"]["fold_source"] = "shared"
+
+        return results

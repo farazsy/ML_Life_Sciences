@@ -1,23 +1,19 @@
 import numpy as np
 from sklearn.model_selection import KFold
-
-from src.evaluation.evaluate import Evaluate
-
+from src.validation.utils import aggregate_results, DEFAULT_VALIDATION_CONFIG
 
 class CrossValidator:
     def __init__(
         self,
         trainer,
-        n_splits=5,
-        shuffle=True,
-        random_state=42,
-        eval_config=None,
+        n_splits=DEFAULT_VALIDATION_CONFIG["n_splits"],
+        shuffle=DEFAULT_VALIDATION_CONFIG["shuffle"],
+        random_state=DEFAULT_VALIDATION_CONFIG["random_state"],
     ):
         self.trainer = trainer
         self.n_splits = n_splits
         self.shuffle = shuffle
         self.random_state = random_state
-        self.eval_config = eval_config or {}
 
     def split_folds(self, X):
         kfold = KFold(
@@ -28,7 +24,7 @@ class CrossValidator:
 
         return kfold.split(X)
 
-    def run_fold(self, X, y, ctrl, train_idx, test_idx):
+    def run_fold(self, X, y, evaluator, train_idx, test_idx):
         X_train = X[train_idx]
         X_test = X[test_idx]
 
@@ -41,30 +37,18 @@ class CrossValidator:
         y_pred_train = self.trainer.predict(X_train)
         y_pred_test = self.trainer.predict(X_test)
 
-        evaluator = Evaluate(ctrl, **self.eval_config)
+        metrics = evaluator.report(y_train, y_pred_train, y_test, y_pred_test)
 
-        return evaluator.report(y_train, y_pred_train, y_test, y_pred_test)
+        return {
+            "predictions": {
+                "train": y_pred_train,
+                "test": y_pred_test,
+            },
+            "metrics": metrics,
+            "metadata": {},
+        }
 
-    def aggregate_results(self, fold_reports):
-        summary = {}
-
-        for split in ["train", "test"]:
-            summary[split] = {}
-
-            for metric in fold_reports[0][split]:
-                values = np.array([report[split][metric] for report in fold_reports])
-
-                valid_values = values[np.isfinite(values)]
-
-                summary[split][metric] = {
-                    "mean": float(np.mean(valid_values)),
-                    "std": float(np.std(valid_values, ddof=1)),
-                    "n_valid": len(valid_values),
-                }
-
-        return summary
-
-    def run(self, X, y, ctrl, ids, folds=None):
+    def run(self, X, y, ids, evaluator, folds=None):
         fold_reports = []
         fold_details = []
         ids = np.asarray(ids)
@@ -75,27 +59,39 @@ class CrossValidator:
             folds = self.split_folds(X)
 
         for fold, (train_idx, test_idx) in enumerate(folds, start=1):
-            report = self.run_fold(X, y, ctrl, train_idx, test_idx)
+            fold_results = self.run_fold(X, y, evaluator, train_idx, test_idx)
 
-            fold_reports.append(report)
+            fold_reports.append(fold_results["metrics"])
 
             fold_details.append(
                 {
                     "fold": fold,
+                    "train_indices": train_idx,
+                    "test_indices": test_idx,
                     "train_ids": ids[train_idx].tolist(),
                     "test_ids": ids[test_idx].tolist(),
-                    "report": report,
+                    "predictions": fold_results["predictions"],
+                    "metrics": fold_results["metrics"],
+                    "metadata": fold_results["metadata"],
                 }
             )
 
-        return {
-            "mode": "cross_validation",
+        validation = {
+            "method": "cross_validation",
             "n_splits": len(fold_details),
             "fold_source": "provided" if provided_folds else "generated",
             "shuffle": None if provided_folds else self.shuffle,
             "random_state": (
                 None if provided_folds or not self.shuffle else self.random_state
             ),
+            "test_size": None,
+            "tuning_enabled": False,
+        }
+
+        summary = aggregate_results(fold_reports)
+
+        return {
+            "validation": validation,
             "folds": fold_details,
-            "summary": self.aggregate_results(fold_reports),
+            "summary": summary,
         }

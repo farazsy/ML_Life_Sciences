@@ -1,0 +1,27 @@
+{
+    "models": [
+        {
+            "id": "ridge_baseline",
+            "config": "src/configs/ridge_adamson.json"
+        },
+        {
+            "id": "knn_baseline",
+            "config": "src/configs/knn_adamson.json"
+        }
+    ],
+    "Validator": {
+        "method": "cross_validation",
+        "n_splits": 5,
+        "shuffle": true,
+        "random_state": 42
+    },
+    "Evaluate": {
+        "metrics": [
+            "mse",
+            "rmse",
+            "mae",
+            "pearson",
+            "pearson_delta"
+        ]
+    }
+}
