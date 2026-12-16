@@ -17,7 +17,7 @@ class DataIngestion:
 
     def load(self, train_path, target_path, train_data_type="embd"):
         """
-        train_data_type = ["embd", "txt"]
+        train_data_type = ["embd", "text"]
         """
         self.train_data_type = train_data_type
 
